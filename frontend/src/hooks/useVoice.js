@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 function wsUrl(interviewId) {
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+  const apiUrl = import.meta.env.VITE_API_URL || window.location.origin
   const wsBaseUrl = apiUrl.replace(/^http/, 'ws')
   return `${wsBaseUrl}/api/interviews/${interviewId}/audio`
 }
