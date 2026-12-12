@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth, dashboard, interviews, jd, plan, profile, reports, resume
-from app.routers import questions, coding, scheduler
+from app.routers import questions, coding, scheduler, studio
 app = FastAPI(title="AI Interviewer API")
 app.add_middleware(
     CORSMiddleware,
@@ -25,6 +25,7 @@ app.include_router(profile.router)
 app.include_router(questions.router)
 app.include_router(coding.router)
 app.include_router(scheduler.router)
+app.include_router(studio.router)
 @app.get("/api/health")
 def health():
     return {"status": "ok"}

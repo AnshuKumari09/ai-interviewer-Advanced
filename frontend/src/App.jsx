@@ -13,6 +13,7 @@ import Resume from './pages/Resume'
 import SkillGap from './pages/SkillGap'
 import ReportPage from './pages/ReportPage'
 import Interviews from './pages/Interviews'
+import AnswerStudio from './pages/AnswerStudio'
 import Progress from './pages/Progress'
 import Settings from './pages/Settings'
 import CodingWorkspace from './pages/CodingWorkspace'
@@ -51,6 +52,7 @@ export default function App() {
           <Route path="/skill-gap" element={<SkillGap />} />
           <Route path="/prep-plan" element={<PrepPlan />} />
           <Route path="/interviews/:id/report" element={<ReportPage />} />
+          <Route path="/interviews/:id/improve" element={<AnswerStudio />} />
           <Route path="/interviews" element={<Interviews />} />
           <Route path="/reports" element={<Progress />} />
           <Route path="/settings" element={<Settings />} /> 
