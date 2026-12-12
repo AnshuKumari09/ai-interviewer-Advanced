@@ -7,8 +7,9 @@ from pydantic import BaseModel
 
 from app.db import supabase
 from app.deps import get_current_user
+from app.services import adaptive
 from app.services.interview import build_config, now, system_prompt, to_messages
-from app.services.llm import chat_text
+from app.services.llm import chat_json, chat_text
 from app.services.sarvam_stt import SarvamSTTSession
 from app.services.sarvam_tts import synthesize_speech
 
@@ -58,15 +59,35 @@ def _public(row: dict) -> dict:
     }
 
 
-def _ask(cfg: dict, transcript: list[dict], question_no: int) -> str:
+def _ask(cfg: dict, transcript: list[dict], question_no: int, guide: str) -> str:
     try:
-        reply = chat_text(system_prompt(cfg, question_no), to_messages(transcript))
+        reply = chat_text(f"{system_prompt(cfg, question_no)}\n\n{guide}", to_messages(transcript))
     except Exception:
         log.exception("interviewer LLM failed")
         raise HTTPException(502, "AI is unavailable, please try again")
     if not reply:
         raise HTTPException(502, "AI returned an empty reply, please try again")
     return reply
+
+
+def _evaluate(cfg: dict, transcript: list[dict], answer: str) -> dict | None:
+    """Jawab ko rubric par score karke agla level decide karta hai.
+    Fail ho to None: interview rukta nahi, level waisa hi rehta hai."""
+    question = next((m for m in reversed(transcript) if m["role"] == "ai"), None)
+    if not question:
+        return None
+    previous = [m["eval"] for m in transcript if m.get("eval") and m["eval"]["is_answer"]]
+    level = question.get("level", adaptive.START_LEVEL)
+    try:
+        prompt = adaptive.eval_prompt(
+            cfg.get("role", ""), question["text"], answer, list(dict.fromkeys(p["concept"] for p in previous))
+        )
+        ev = adaptive.clean(chat_json(adaptive.SYSTEM, prompt, temperature=0.1, max_tokens=2048))
+    except Exception:
+        log.exception("answer evaluation failed")
+        return None
+    decision = adaptive.decide(ev, level, previous, question.get("mode") == "fundamentals")
+    return {**ev, "level": level, **decision}
 
 
 def _process_answer(row: dict, text: str) -> dict:
@@ -81,13 +102,29 @@ def _process_answer(row: dict, text: str) -> dict:
     if not text:
         raise HTTPException(400, "Answer is empty")
 
-    transcript = (row["transcript"] or []) + [{"role": "candidate", "text": text[:3000], "t": now()}]
+    previous = row["transcript"] or []
+    evaluation = _evaluate(cfg, previous, text[:3000])
+    last_level = next((m["level"] for m in reversed(previous) if m.get("level")), adaptive.START_LEVEL)
+    level = evaluation["next_level"] if evaluation else last_level
+    mode = evaluation["decision"] if evaluation else "maintain"
+
+    answer = {"role": "candidate", "text": text[:3000], "t": now()}
+    if evaluation:
+        answer["eval"] = evaluation
+    transcript = previous + [answer]
     asked = sum(1 for m in transcript if m["role"] == "ai")
     total = cfg["total_questions"]
     done = asked >= total
 
-    reply = CLOSING if done else _ask(cfg, transcript, asked + 1)
-    transcript.append({"role": "ai", "text": reply, "t": now()})
+    if done:
+        reply = CLOSING
+        if evaluation:
+            evaluation.update(decision="final", next_level=None, why="")
+        transcript.append({"role": "ai", "text": reply, "t": now()})
+    else:
+        concept = evaluation["concept"] if evaluation else ""
+        reply = _ask(cfg, transcript, asked + 1, adaptive.guidance(level, mode, concept))
+        transcript.append({"role": "ai", "text": reply, "t": now(), "level": level, "mode": mode})
 
     supabase.table("interviews").update({"transcript": transcript}).eq("id", row["id"]).execute()
 
@@ -96,6 +133,8 @@ def _process_answer(row: dict, text: str) -> dict:
         "reply": reply,
         "question_no": total if done else asked + 1,
         "done": done,
+        "evaluation": evaluation,
+        "level": None if done else level,
     }
 
 
@@ -111,7 +150,7 @@ def start(body: StartIn, user=Depends(get_current_user)):
     role = (body.role or "").strip() or jd_a.get("role") or (jd or {}).get("title") or "Software Developer"
 
     cfg = build_config(role, jd_a, (resume or {}).get("analysis") or {}, total)
-    first = _ask(cfg, [], 1)  # LLM fail ho to interview row banti hi nahi
+    first = _ask(cfg, [], 1, adaptive.guidance(adaptive.START_LEVEL))  # LLM fail ho to interview row banti hi nahi
 
     row = (
         supabase.table("interviews")
@@ -121,7 +160,7 @@ def start(body: StartIn, user=Depends(get_current_user)):
                 "title": f"{role} - Mock Interview",
                 "status": "in_progress",
                 "config": cfg,
-                "transcript": [{"role": "ai", "text": first, "t": now()}],
+                "transcript": [{"role": "ai", "text": first, "t": now(), "level": adaptive.START_LEVEL}],
             }
         )
         .execute()
@@ -164,7 +203,7 @@ def get_interview(interview_id: str, user=Depends(get_current_user)):
 def answer(interview_id: str, body: AnswerIn, user=Depends(get_current_user)):
     row = _get(interview_id, user.id)
     result = _process_answer(row, body.text)
-    return {"reply": result["reply"], "question_no": result["question_no"], "done": result["done"]}
+    return {k: result[k] for k in ("reply", "question_no", "done", "evaluation", "level")}
 
 
 @router.post("/{interview_id}/end")
@@ -305,6 +344,8 @@ async def interview_audio_ws(websocket: WebSocket, interview_id: str):
                         "text": result["reply"],
                         "question_no": result["question_no"],
                         "done": result["done"],
+                        "evaluation": result["evaluation"],
+                        "level": result["level"],
                     }
                 )
                 await _send_speech(websocket, result["reply"])

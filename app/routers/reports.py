@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.db import supabase
 from app.deps import get_current_user
 from app.routers.interviews import _get
+from app.services.adaptive import journey
 from app.services.llm import chat_json
 from app.services.report import SYSTEM, clean, transcript_text
 
@@ -22,6 +23,7 @@ def _out(row: dict) -> dict:
         "role": cfg.get("role"),
         "created_at": row["created_at"],
         "report": row["report"],
+        "journey": journey(row.get("transcript") or []),
     }
 
 
