@@ -30,6 +30,10 @@ function base64ToBlob(b64, mime) {
 export function useVoice(interviewId, handlers = {}) {
   const [state, setState] = useState('idle') // idle | connecting | listening | thinking | speaking
   const [partial, setPartial] = useState('')
+  const [muted, setMuted] = useState(false)
+  const [hasAudio, setHasAudio] = useState(false)
+  const mutedRef = useRef(false)
+  const lastAudioRef = useRef(null)
 
   const h = useRef(handlers)
   h.current = handlers
@@ -60,7 +64,42 @@ export function useVoice(interviewId, handlers = {}) {
     ws?.close()
     go('idle')
     setPartial('')
+    mutedRef.current = false
+    setMuted(false)
   }, [go])
+
+  const toggleMute = useCallback(() => {
+    mutedRef.current = !mutedRef.current
+    streamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !mutedRef.current))
+    setMuted(mutedRef.current)
+  }, [])
+
+  // AI ki awaaz bajao; bajte waqt state 'speaking' rehti hai to mic ka audio server ko nahi jata
+  const play = useCallback(
+    (msg) => {
+      go('speaking')
+      const url = URL.createObjectURL(base64ToBlob(msg.audio, `audio/${msg.format || 'wav'}`))
+      const player = new Audio(url)
+      playerRef.current = player
+      let over = false
+      const finish = () => {
+        if (over) return
+        over = true
+        URL.revokeObjectURL(url)
+        h.current.onTurnEnd?.()
+        if (doneRef.current) stop() // interview khatam: closing bolne ke baad mic band
+        else go('listening')
+      }
+      player.onended = finish
+      player.onerror = finish
+      player.play().catch(finish)
+    },
+    [go, stop],
+  )
+
+  const replay = useCallback(() => {
+    if (stateRef.current === 'listening' && lastAudioRef.current) play(lastAudioRef.current)
+  }, [play])
 
   const start = useCallback(() => {
     if (wsRef.current) return
@@ -130,28 +169,14 @@ export function useVoice(interviewId, handlers = {}) {
 
         case 'llm.response':
           if (msg.done) doneRef.current = true
-          h.current.onAiText?.(msg.text || '')
+          h.current.onAiText?.(msg.text || '', msg)
           break
 
-        case 'llm.audio': {
-          go('speaking')
-          const url = URL.createObjectURL(base64ToBlob(msg.audio, `audio/${msg.format || 'wav'}`))
-          const player = new Audio(url)
-          playerRef.current = player
-          let over = false
-          const finish = () => {
-            if (over) return
-            over = true
-            URL.revokeObjectURL(url)
-            h.current.onTurnEnd?.()
-            if (doneRef.current) stop() // interview khatam: closing bolne ke baad mic band
-            else go('listening')
-          }
-          player.onended = finish
-          player.onerror = finish
-          player.play().catch(finish)
+        case 'llm.audio':
+          lastAudioRef.current = msg
+          setHasAudio(true)
+          play(msg)
           break
-        }
 
         case 'warning':
           h.current.onWarning?.(msg.message)
@@ -172,9 +197,9 @@ export function useVoice(interviewId, handlers = {}) {
     ws.onclose = () => {
       if (wsRef.current === ws) stop()
     }
-  }, [interviewId, go, stop])
+  }, [interviewId, go, stop, play])
 
   useEffect(() => stop, [stop]) // page chhodte hi mic band
 
-  return { state, partial, start, stop }
+  return { state, partial, muted, hasAudio, start, stop, toggleMute, replay }
 }

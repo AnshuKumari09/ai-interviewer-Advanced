@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { api } from '../lib/api'
+import LearningJourney from '../components/LearningJourney'
 
 const fmt = (d) =>
   new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -237,6 +238,8 @@ export default function ReportPage() {
             ))}
         </div>
       </section>
+
+      {data.journey?.length > 0 && <LearningJourney steps={data.journey} />}
 
       {/* detailed feedback */}
       <h2 className="mt-8 text-lg font-bold text-slate-900">Feedback Details</h2>
