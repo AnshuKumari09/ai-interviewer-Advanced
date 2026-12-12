@@ -155,6 +155,12 @@ export default function ReportPage() {
           </p>
         </div>
         <div className="flex gap-3 print:hidden">
+          <Link
+            to={`/interviews/${id}/improve`}
+            className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-600 hover:bg-indigo-50"
+          >
+            Improve Answers
+          </Link>
           <button
             onClick={() => generate(true)}
             disabled={busy}
