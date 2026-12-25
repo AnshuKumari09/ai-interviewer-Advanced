@@ -16,12 +16,13 @@ class Settings(BaseSettings):
     groq_fast_model: str = "openai/gpt-oss-20b" 
 
     # Rag configuration settings
-    gemini_api_key: str | None = Field(
+    google_api_key: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
-            "gemini_api_key",
-            "GEMINI_API_KEY",
             "GOOGLE_API_KEY",
+            "google_api_key",
+            "GEMINI_API_KEY",
+            "gemini_api_key",
         ),
     )
     rag_embedding_model: str = "gemini-embedding-001"

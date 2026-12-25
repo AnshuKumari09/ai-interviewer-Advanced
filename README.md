@@ -64,6 +64,7 @@ An AI-powered interview preparation platform. Upload your resume, analyze a job 
 - A Supabase project
 - A Groq API key
 - A Sarvam AI API key
+- A Google AI Studio API key for RAG resume/job-description indexing and search
 
 ### 1. Clone
 
@@ -86,6 +87,7 @@ SUPABASE_ANON_KEY=your_anon_or_publishable_key
 SUPABASE_SERVICE_KEY=your_service_role_or_secret_key
 GROQ_API_KEY=your_groq_api_key
 SARVAM_API_KEY=your_sarvam_api_key
+GOOGLE_API_KEY=your_google_ai_studio_api_key
 
 # Optional model overrides
 # GROQ_MODEL=openai/gpt-oss-120b
